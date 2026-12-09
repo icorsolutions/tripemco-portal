@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase'
 import Layout from '../components/Layout'
 import ElavonPayment from '../components/ElavonPayment'
 import CertificateGenerator from '../components/CertificateGenerator'
+import { calculatePremium } from '../lib/underwriting'
 
 export default function ApplicationDetail() {
   const { id } = useParams()
@@ -24,6 +25,52 @@ export default function ApplicationDetail() {
   }
 
   useEffect(() => { loadApp() }, [id])
+
+  const [releasing, setReleasing] = useState(false)
+
+  async function handleReleaseReferred() {
+    if (!window.confirm('Release this application and present a quote to the customer?\n\nUse this only after Sovereign underwriting has approved the referred application. The customer will then be able to proceed to payment at the standard calculated premium.')) return
+    try {
+      setReleasing(true)
+      const paralegals = (app.application_paralegals || []).map(ap => ap.paralegals).filter(Boolean)
+      const isOPAMember = app.firms?.is_opa_member || paralegals.some(p => p?.is_opa_member)
+      const paralegalCount = paralegals.length
+      const rateCategory = app.application_type === 'renewal' || app.has_prior_eo_insurance ? 'experienced_or_renewal' : 'new_no_experience'
+      const cov = app.coverages?.[0] || {}
+      const q = calculatePremium({ isOPAMember, paralegalCount, rateCategory, application: app, coverages: cov })
+
+      if (!app.quotes || app.quotes.length === 0) {
+        const { error: qErr } = await supabase.from('quotes').insert({
+          application_id: app.id,
+          eo_base_premium: q.eo_base_premium,
+          family_law_surcharge: q.family_law_surcharge || 0,
+          mediation_premium: q.mediation_premium || 0,
+          third_party_bond_premium: q.third_party_bond_premium || 0,
+          cgl_premium: q.cgl_premium || 0,
+          privacy_breach_premium: q.privacy_breach_premium || 0,
+          provincial_premium_tax: q.provincial_tax || 0,
+          provincial_tax: q.provincial_tax || 0,
+          subtotal: q.subtotal,
+          total_premium: q.total_premium,
+          is_opa_rate: q.is_opa_rate,
+          paralegal_count: q.paralegal_count,
+          rate_category: q.rate_category,
+        })
+        if (qErr) throw qErr
+      }
+
+      const { error: appErr } = await supabase.from('applications').update({ status: 'quoted' }).eq('id', app.id)
+      if (appErr) throw appErr
+
+      await supabase.from('referrals').update({ status: 'released' }).eq('application_id', app.id)
+
+      await loadApp()
+    } catch (e) {
+      alert('Release failed: ' + (e.message || 'unknown error'))
+    } finally {
+      setReleasing(false)
+    }
+  }
 
   function handlePaymentSuccess(policy) {
     loadApp() // Refresh to show bound status and policy
@@ -89,6 +136,9 @@ export default function ApplicationDetail() {
           </ul>
           <p style={{ marginTop: 10, fontSize: 13 }}>
             A Tripemco broker will contact you within 2–3 business days. Questions? Call <strong>(800) 461-5083</strong>.
+          </p>
+          {isAdmin && (<div style={{marginTop:14,paddingTop:12,borderTop:'1px solid rgba(0,0,0,0.1)'}}><p style={{fontSize:12,fontWeight:500,color:'var(--navy)',marginBottom:8}}>ADMIN - Underwriter action</p><button type='button' className='btn btn-primary btn-sm' onClick={handleReleaseReferred} disabled={releasing}>{releasing ? 'Releasing...' : 'Release to Customer (approved by Sovereign)'}</button><p style={{fontSize:11,color:'var(--text2)',marginTop:6}}>Click only after Sovereign has approved.</p></div>)}
+          <p style={{display:'none'}}>
           </p>
         </div>
       )}
