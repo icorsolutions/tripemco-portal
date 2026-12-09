@@ -156,6 +156,7 @@ export default function ApplicationDetail() {
     <CertificateGenerator application={app} policy={policy} quote={quote} />
   </div>
 )}
+{app.status === 'bound' && policy && (<div className='card' style={{marginTop:'1rem'}}><h4 style={{fontFamily:'Cormorant Garamond',fontSize:18,fontWeight:500,color:'var(--navy)',marginBottom:'0.75rem'}}>Insured Paralegals</h4>{(app.application_paralegals || []).length === 0 ? (<p style={{fontSize:13,color:'var(--text2)'}}>No paralegals on record.</p>) : (<div>{app.application_paralegals.map((ap, i, arr) => ap.paralegals ? (<div key={ap.paralegals.id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'8px 0',borderBottom:i < arr.length - 1 ? '1px solid var(--border)' : 'none'}}><div><div style={{fontWeight:500,fontSize:14}}>{ap.paralegals.full_name}</div><div style={{fontSize:12,color:'var(--text2)',marginTop:2}}>LSO #{ap.paralegals.lso_license_number || '-'}{ap.paralegals.years_experience ? (' - ' + ap.paralegals.years_experience + ' yr exp') : ''}{ap.paralegals.is_opa_member ? ' - OPA member' : ''}</div></div></div>) : null)}</div>)}</div>)}
       <div style={{ display: 'grid', gridTemplateColumns: quote && app.status === 'quoted' ? '1fr 380px' : '1fr', gap: '1.5rem', alignItems: 'start' }}>
         <div>
           {/* Quote summary */}
