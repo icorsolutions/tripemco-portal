@@ -1,9 +1,13 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
+import { supabase } from '../lib/supabase'
 import { paralegalCountPremiumDelta } from '../lib/underwriting'
 import { prorateDaily, validateEndorsementDate, daysBetween } from '../lib/prorate'
 import { todayInputValue } from '../lib/dates'
 
-export default function AddParalegalCard({ application, policy, onProceed }) {
+const PK = 'pk_h9w3pwbpyrvddfhmdm498bxtfgq9'
+const SCRIPT = 'https://uat.hpp.converge.eu.elavonaws.com/client/library.js'
+
+export default function AddParalegalCard({ application, policy, onAdded }) {
   const [open, setOpen] = useState(false)
   const [p, setP] = useState({
     full_name: '',
@@ -16,6 +20,18 @@ export default function AddParalegalCard({ application, policy, onProceed }) {
     retroactive_date_agreed: null,
   })
   const [effDate, setEffDate] = useState(todayInputValue())
+  const [paying, setPaying] = useState(false)
+  const [error, setError] = useState('')
+  const [scriptReady, setScriptReady] = useState(false)
+
+  useEffect(() => {
+    if (document.querySelector('script[src="' + SCRIPT + '"]')) { setScriptReady(true); return }
+    const s = document.createElement('script')
+    s.src = SCRIPT
+    s.onload = () => setScriptReady(true)
+    s.onerror = () => setError('Failed to load payment form.')
+    document.head.appendChild(s)
+  }, [])
 
   const firm = application.firms || {}
   const existing = (application.application_paralegals || []).map(ap => ap.paralegals).filter(Boolean)
@@ -41,6 +57,95 @@ export default function AddParalegalCard({ application, policy, onProceed }) {
 
   function setField(k, v) { setP(prev => ({ ...prev, [k]: v })) }
 
+  async function pay() {
+    if (!formValid) return
+    setPaying(true); setError('')
+    try {
+      const r = await fetch('/api/create-payment-session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount: total, applicationId: application.id, firmName: application.firms?.firm_name, originUrl: window.location.origin })
+      })
+      if (!r.ok) { const e = await r.json(); throw new Error(e.error || 'Session failed') }
+      const res = await r.json()
+      const sid = res.sessionId
+      const oid = res.orderId
+      const lb = new window.ElavonLightbox({
+        sessionId: sid,
+        publicKey: PK,
+        onReady: (e) => {
+          if (e) { setError('Payment form error: ' + JSON.stringify(e)); setPaying(false) }
+          else { lb.show() }
+        },
+        messageHandler: async (msg, def) => {
+          console.log('Elavon endorsement message:', JSON.stringify(msg))
+          if (msg.type === 'handleTransaction' || msg.type === 'transactionCreated') {
+            try {
+              const { data: newP, error: pErr } = await supabase.from('paralegals').insert({
+                firm_id: application.firm_id,
+                full_name: p.full_name,
+                lso_license_number: p.lso_license_number,
+                title_and_duties: p.title_and_duties,
+                education: p.education,
+                years_experience: parseInt(p.years_experience) || 0,
+                is_opa_member: p.is_opa_member === true,
+                opa_membership_number: p.opa_membership_number || null,
+                retroactive_date_agreed: p.retroactive_date_agreed === true,
+              }).select().single()
+              if (pErr) throw pErr
+
+              const { error: linkErr } = await supabase.from('application_paralegals').insert({ application_id: application.id, paralegal_id: newP.id })
+              if (linkErr) throw linkErr
+
+              const { data: payRow, error: payErr } = await supabase.from('payments').insert({
+                application_id: application.id,
+                policy_id: policy.id,
+                amount: total,
+                currency: 'CAD',
+                payment_provider: 'elavon',
+                provider_payment_id: oid,
+                status: 'succeeded',
+                payment_method: 'credit_card',
+                transaction_id: msg.sessionId,
+                paid_at: new Date().toISOString()
+              }).select().single()
+              if (payErr) throw payErr
+
+              await supabase.from('endorsement_transactions').insert({
+                policy_id: policy.id,
+                application_id: application.id,
+                endorsement_type: 'add_paralegal',
+                paralegal_id: newP.id,
+                paralegal_count_before: currentCount,
+                paralegal_count_after: newCount,
+                effective_date: effDate,
+                transaction_date: new Date().toISOString(),
+                annual_premium_delta: annualDelta,
+                prorated_amount: proratedAmount,
+                tax_amount: tax,
+                total_amount: total,
+                status: 'completed',
+                payment_id: payRow.id
+              })
+
+              if (onAdded) onAdded()
+              setOpen(false)
+              setPaying(false)
+            } catch (e) {
+              console.error('Endorsement save failed:', e)
+              setError('Payment succeeded but saving failed. Contact support. (' + (e.message || e) + ')')
+              setPaying(false)
+            }
+          }
+          def()
+        }
+      })
+    } catch (e) {
+      setError(e.message || 'Payment failed')
+      setPaying(false)
+    }
+  }
+
   if (!open) {
     return (
       <div style={{ marginTop: '1rem' }}>
@@ -56,6 +161,8 @@ export default function AddParalegalCard({ application, policy, onProceed }) {
     <div className="card" style={{ marginTop: '1rem', borderColor: 'var(--navy2)' }}>
       <h4 style={{ fontFamily: 'Cormorant Garamond', fontSize: 18, fontWeight: 500, color: 'var(--navy)', marginBottom: '0.5rem' }}>Add a Paralegal</h4>
       <p style={{ fontSize: 12, color: 'var(--text2)', marginBottom: '1rem' }}>Adding a paralegal mid-term increases your premium prorated to the remaining days on the policy. The exact amount is shown below before payment.</p>
+
+      {error && <div className="alert alert-danger" style={{ marginBottom: '1rem' }}>{error}</div>}
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
         <div className="fg">
@@ -133,9 +240,9 @@ export default function AddParalegalCard({ application, policy, onProceed }) {
       </div>
 
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 16 }}>
-        <button type="button" className="btn btn-ghost" onClick={() => setOpen(false)}>Cancel</button>
-        <button type="button" className="btn btn-primary" disabled={!formValid} onClick={() => { if (onProceed) { onProceed({ paralegal: p, effectiveDate: effDate, annualDelta, proratedAmount, tax, total }) } else { alert('Payment wiring coming in next release.') } }}>
-          Proceed to payment
+        <button type="button" className="btn btn-ghost" onClick={() => setOpen(false)} disabled={paying}>Cancel</button>
+        <button type="button" className="btn btn-primary" disabled={!formValid || paying || !scriptReady} onClick={pay}>
+          {paying ? 'Processing...' : !scriptReady ? 'Loading payment...' : 'Pay $' + total.toLocaleString() + ' and add'}
         </button>
       </div>
     </div>
