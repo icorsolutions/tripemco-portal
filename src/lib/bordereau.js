@@ -150,7 +150,121 @@ export async function generateBordereau({ fromDate, toDate }) {
     ])
   }
 
-  if (skipped.length > 0) console.warn('[bordereau] skipped policies:', skipped)
+
+    // Phase F: Endorsement rows (add_paralegal, remove_paralegal)
+    const { data: endorsements } = await supabase
+      .from('endorsement_transactions')
+      .select('*')
+      .gte('transaction_date', fromDate)
+      .lte('transaction_date', toDate + 'T23:59:59')
+      .eq('status', 'completed')
+
+    if (endorsements && endorsements.length > 0) {
+      const endPolicyIds = [...new Set(endorsements.map(e => e.policy_id).filter(Boolean))]
+      const endParalegalIds = [...new Set(endorsements.map(e => e.paralegal_id).filter(Boolean))]
+      const { data: endPolicies } = await supabase.from('policies').select('*').in('id', endPolicyIds)
+      const endPoliciesById = new Map((endPolicies || []).map(p => [p.id, p]))
+      const endAppIds = [...new Set((endPolicies || []).map(p => p.application_id).filter(Boolean))]
+      const { data: endApps } = await supabase.from('applications').select('*').in('id', endAppIds)
+      const endAppsById = new Map((endApps || []).map(a => [a.id, a]))
+      const endFirmIds = [...new Set((endApps || []).map(a => a.firm_id).filter(Boolean))]
+      const { data: endFirms } = await supabase.from('firms').select('*').in('id', endFirmIds)
+      const endFirmsById = new Map((endFirms || []).map(f => [f.id, f]))
+      const { data: endParalegals } = await supabase.from('paralegals').select('*').in('id', endParalegalIds)
+      const endParalegalsById = new Map((endParalegals || []).map(p => [p.id, p]))
+
+      for (const e of endorsements) {
+        const policy = endPoliciesById.get(e.policy_id)
+        if (!policy) continue
+        const app = endAppsById.get(policy.application_id)
+        if (!app) continue
+        const firm = endFirmsById.get(app.firm_id)
+        if (!firm) continue
+        const paralegal = endParalegalsById.get(e.paralegal_id)
+        const amendReason = e.endorsement_type === 'add_paralegal' ? 'Added ' + (paralegal?.full_name || 'paralegal') : 'Removed ' + (paralegal?.full_name || 'paralegal')
+        const grossTotal = Number(e.total_amount || 0)
+        const commissionAmount = grossTotal * commissionRate
+        const netTotal = +(grossTotal - commissionAmount).toFixed(2)
+        const premiumAmt = Number(e.prorated_amount || 0)
+        totalPremium += grossTotal
+        totalCommission += commissionAmount
+        rows.push([
+          config.master_policy_no || 'MP000005',
+          policy.certificate_number || policy.policy_number,
+          '', 'END', amendReason, firm.firm_name,
+          parseLocalDate(policy.effective_date),
+          parseLocalDate(policy.expiry_date),
+          parseLocalDate(e.transaction_date),
+          firm.address_line2 || '', '', firm.address_line1 || '',
+          firm.city || '', firm.province || 'ON', firm.postal_code || '', 'Canada',
+          config.sovereign_ibc_code || '811030',
+          (commissionRate * 100).toFixed(1) + '%',
+          '$0 / $0', 1000, 0, '100%', 0, 0,
+          1000000, 2000000, 1500,
+          premiumAmt, 0, 0, '100%', premiumAmt, premiumAmt,
+          5000, 0, 5000, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          1, 0, 0,
+          grossTotal, grossTotal, netTotal,
+        ])
+      }
+    }
+
+    // Phase F: Cancellation rows (completed only)
+    const { data: cancellations } = await supabase
+      .from('cancellation_transactions')
+      .select('*')
+      .eq('status', 'completed')
+      .gte('reviewed_at', fromDate)
+      .lte('reviewed_at', toDate + 'T23:59:59')
+
+    if (cancellations && cancellations.length > 0) {
+      const canPolicyIds = [...new Set(cancellations.map(c => c.policy_id).filter(Boolean))]
+      const { data: canPolicies } = await supabase.from('policies').select('*').in('id', canPolicyIds)
+      const canPoliciesById = new Map((canPolicies || []).map(p => [p.id, p]))
+      const canAppIds = [...new Set((canPolicies || []).map(p => p.application_id).filter(Boolean))]
+      const { data: canApps } = await supabase.from('applications').select('*').in('id', canAppIds)
+      const canAppsById = new Map((canApps || []).map(a => [a.id, a]))
+      const canFirmIds = [...new Set((canApps || []).map(a => a.firm_id).filter(Boolean))]
+      const { data: canFirms } = await supabase.from('firms').select('*').in('id', canFirmIds)
+      const canFirmsById = new Map((canFirms || []).map(f => [f.id, f]))
+
+      for (const c of cancellations) {
+        const policy = canPoliciesById.get(c.policy_id)
+        if (!policy) continue
+        const app = canAppsById.get(policy.application_id)
+        if (!app) continue
+        const firm = canFirmsById.get(app.firm_id)
+        if (!firm) continue
+        const amendReason = 'Policy cancelled: ' + (c.reason || '')
+        const grossTotal = -Number(c.total_refund || 0)
+        const commissionAmount = grossTotal * commissionRate
+        const netTotal = +(grossTotal - commissionAmount).toFixed(2)
+        totalPremium += grossTotal
+        totalCommission += commissionAmount
+        rows.push([
+          config.master_policy_no || 'MP000005',
+          policy.certificate_number || policy.policy_number,
+          '', 'CAN', amendReason, firm.firm_name,
+          parseLocalDate(policy.effective_date),
+          parseLocalDate(c.effective_date),
+          parseLocalDate(c.reviewed_at),
+          firm.address_line2 || '', '', firm.address_line1 || '',
+          firm.city || '', firm.province || 'ON', firm.postal_code || '', 'Canada',
+          config.sovereign_ibc_code || '811030',
+          (commissionRate * 100).toFixed(1) + '%',
+          '$0 / $0', 1000, 0, '100%', 0, 0,
+          1000000, 2000000, 1500,
+          grossTotal, 0, 0, '100%', grossTotal, grossTotal,
+          5000, 0, 5000, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          1, 0, 0,
+          grossTotal, grossTotal, netTotal,
+        ])
+      }
+    }
+
+    if (skipped.length > 0) console.warn('[bordereau] skipped policies:', skipped)
 
   const aoa = []
   aoa.push([config.broker_name || 'Tripemco'])
