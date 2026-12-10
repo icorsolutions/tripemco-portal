@@ -9,6 +9,7 @@ import AdminApplications from './pages/admin/Applications'
 import AdminUsers from './pages/admin/Users'
 import AdminSettings from './pages/admin/Settings'
 import AdminBordereau from './pages/admin/Bordereau'
+import AdminCancellations from './pages/admin/Cancellations'
 import ApplicationDetail from './pages/ApplicationDetail'
 import NewApplication from './pages/NewApplication'
 import './index.css'
@@ -65,6 +66,7 @@ export default function App() {
           <Route path="/admin/users" element={<Guard adminOnly><AdminUsers /></Guard>} />
           <Route path="/admin/settings" element={<Guard adminOnly><AdminSettings /></Guard>} />
           <Route path="/admin/bordereau" element={<Guard adminOnly><AdminBordereau /></Guard>} />
+          <Route path="/admin/cancellations" element={<Guard adminOnly><AdminCancellations /></Guard>} />
 
           {/* Catch all */}
           <Route path="*" element={<Navigate to="/" replace />} />

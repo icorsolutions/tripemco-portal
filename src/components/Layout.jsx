@@ -11,6 +11,7 @@ const ADMIN_NAV = [
   { to: '/admin/applications', label: 'Applications', icon: '◧' },
   { to: '/admin/users', label: 'Users', icon: '◉' },
   { to: '/admin/bordereau', label: 'Bordereau', icon: '▤' },
+  { to: '/admin/cancellations', label: 'Cancellations', icon: '✖' },
   { to: '/admin/settings', label: 'Settings', icon: '◐' },
 ]
 
