@@ -7,6 +7,7 @@ import ElavonPayment from '../components/ElavonPayment'
 import CertificateGenerator from '../components/CertificateGenerator'
 import AddParalegalCard from '../components/AddParalegalCard'
 import ParalegalsList from '../components/ParalegalsList'
+import CancelPolicyCard from '../components/CancelPolicyCard'
 import { calculatePremium } from '../lib/underwriting'
 
 export default function ApplicationDetail() {
@@ -160,6 +161,7 @@ export default function ApplicationDetail() {
 )}
 {app.status === 'bound' && policy && (<div className='card' style={{marginTop:'1rem'}}><h4 style={{fontFamily:'Cormorant Garamond',fontSize:18,fontWeight:500,color:'var(--navy)',marginBottom:'0.75rem'}}>Insured Paralegals</h4><ParalegalsList application={app} policy={policy} onChanged={loadApp} /></div>)}
 {app.status === 'bound' && policy && <AddParalegalCard application={app} policy={policy} onAdded={loadApp} />}
+{app.status === 'bound' && policy && <CancelPolicyCard application={app} policy={policy} onChanged={loadApp} />}
       <div style={{ display: 'grid', gridTemplateColumns: quote && app.status === 'quoted' ? '1fr 380px' : '1fr', gap: '1.5rem', alignItems: 'start' }}>
         <div>
           {/* Quote summary */}
