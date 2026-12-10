@@ -93,7 +93,7 @@ export default function AdminBordereau() {
       </div>
 
       <div style={{ marginTop: '2rem', padding: '1rem', background: 'var(--bg2)', borderRadius: 'var(--r)', fontSize: 13, color: 'var(--text2)', maxWidth: 720 }}>
-        <strong>Phase 1 scope:</strong> This generator only includes NEW and renewal (REN) policies issued through this portal. Endorsements (paralegal adds/removes), cancellations, and historical policies (Tripemco BMS book) are not yet supported and must continue to be added to the report manually.
+        <strong>Phase 1 scope:</strong> This generator only includes NEW and renewal (REN) policies issued through this portal. Historical policies (Tripemco BMS book) are not included and must be added to the report manually.
       </div>
     </Layout>
   )
